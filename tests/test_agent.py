@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 from mcp import Client
 
-from policy_qa.agent import AgentError, Answer, PolicyAgent
+from policy_qa.agent import AgentError, Answer, PolicyAgent, parse_answer
 from policy_qa.evals import Question, mentions, score
 from policy_qa.server import build_server
 
@@ -110,6 +110,23 @@ def test_last_turn_switches_tools_off():
     model = ScriptedModel(search, final())
     ask(model, max_turns=2)
     assert [r["tool_choice"]["type"] for r in model.requests] == ["auto", "none"]
+
+
+def test_local_mode_asks_again_when_the_json_is_bad():
+    chatty = reply("end_turn", SimpleNamespace(type="text", text="It is quarterly."))
+    model = ScriptedModel(chatty, final())
+    assert ask(model, local=True, max_turns=2).answer == "Every quarter."
+    first, last = model.requests
+    assert "output_config" not in first and "tool_choice" not in first
+    assert "tools" in first and "tools" not in last
+
+
+def test_parse_answer():
+    good = {"answerable": True, "answer": "Yes.", "citations": ["AC-01.1"]}
+    assert parse_answer(f"Here:\n```json\n{json.dumps(good)}\n```") == good
+    assert parse_answer('{"answer": "Yes."}') is None
+    assert parse_answer("{oops}") is None
+    assert parse_answer("") is None
 
 
 @pytest.mark.parametrize("reason", ["max_tokens", "refusal"])

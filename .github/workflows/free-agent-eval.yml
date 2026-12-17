@@ -1,0 +1,55 @@
+name: Free agent eval
+
+# Runs the agent on an open model through Ollama. No API key and no cost, but slow: the model runs
+# on the CPU. A green run means the eval finished; the score is in the log.
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Ollama model that supports tools
+        default: qwen3:4b
+
+permissions:
+  contents: read
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    services:
+      neo4j:
+        image: neo4j:5.26-community
+        env:
+          NEO4J_AUTH: neo4j/ci-password
+        ports: ["7687:7687"]
+        options: >-
+          --health-cmd "wget -qO- http://localhost:7474 || exit 1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      ollama:
+        image: ollama/ollama
+        env:
+          OLLAMA_CONTEXT_LENGTH: 16384
+        ports: ["11434:11434"]
+    env:
+      NEO4J_URI: bolt://localhost:7687
+      NEO4J_PASSWORD: ci-password
+      MODEL: ${{ inputs.model }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install uv
+      - run: uv sync --locked
+      - run: uv run policy-qa load
+      - name: Download the model
+        run: |
+          curl -fsS http://localhost:11434/api/pull -d "{\"model\": \"$MODEL\", \"stream\": false}"
+          curl -fsS http://localhost:11434/api/version
+      - name: Agent eval
+        run: uv run policy-qa eval --local --model "$MODEL" --min-pass 0 --out results/latest.json
+      - name: Show full answers
+        if: always()
+        run: cat results/latest.json

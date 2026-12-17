@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import re
 import sys
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -12,6 +13,7 @@ from anthropic import AsyncAnthropic
 from mcp import Client, StdioServerParameters
 
 DEFAULT_MODEL = "claude-sonnet-5-5"
+DEFAULT_LOCAL_MODEL = "qwen3:4b"
 MAX_TOKENS = 8000
 
 SYSTEM_PROMPT = """\
@@ -39,6 +41,13 @@ ANSWER_SCHEMA = {
     "required": ["answerable", "answer", "citations"],
     "additionalProperties": False,
 }
+
+# Ollama speaks the same API but has no structured outputs, so local models are asked for JSON.
+LOCAL_PROMPT = """
+When you have what you need, reply with only a JSON object in exactly this shape:
+{"answerable": true, "answer": "your answer", "citations": ["id", "id"]}
+"""
+LOCAL_RETRY = "Reply again with only the JSON object: answerable, answer, citations."
 
 
 class AgentError(RuntimeError):
@@ -70,6 +79,31 @@ def stdio_server() -> StdioServerParameters:
     return StdioServerParameters(command=sys.executable, args=["-m", "policy_qa.server"], env=env)
 
 
+def local_client() -> AsyncAnthropic:
+    """A client for Ollama. Models on a CPU can take minutes per reply, hence the timeout."""
+    url = os.environ.get("OLLAMA_URL", "http://localhost:11434")
+    return AsyncAnthropic(base_url=url, api_key="ollama", timeout=1800, max_retries=0)
+
+
+def parse_answer(text: str) -> dict[str, Any] | None:
+    """Read the answer JSON, allowing for text around it. None if it isn't a valid answer."""
+    match = re.search(r"\{.*\}", text, re.DOTALL)
+    try:
+        data = json.loads(match[0]) if match else None
+    except json.JSONDecodeError:
+        return None
+    if (
+        isinstance(data, dict)
+        and data.keys() == {"answerable", "answer", "citations"}
+        and isinstance(data["answerable"], bool)
+        and isinstance(data["answer"], str)
+        and isinstance(data["citations"], list)
+        and all(isinstance(c, str) for c in data["citations"])
+    ):
+        return data
+    return None
+
+
 def citable_ids(value: Any) -> Iterator[str]:
     """Every section_id and system_id found anywhere in a tool result."""
     if isinstance(value, dict):
@@ -90,10 +124,14 @@ class PolicyAgent:
         llm: AsyncAnthropic,
         model: str | None = None,
         max_turns: int = 8,
+        local: bool = False,
     ):
         self._mcp = mcp
         self._llm = llm
-        self._model = model or os.environ.get("POLICY_QA_MODEL") or DEFAULT_MODEL
+        self._model = model or (
+            DEFAULT_LOCAL_MODEL if local else os.environ.get("POLICY_QA_MODEL") or DEFAULT_MODEL
+        )
+        self._local = local
         self._max_turns = max_turns
 
     async def ask(self, question: str) -> Answer:
@@ -112,18 +150,21 @@ class PolicyAgent:
             response = await self._llm.messages.create(
                 model=self._model,
                 max_tokens=MAX_TOKENS,
-                system=SYSTEM_PROMPT,
-                tools=tools,
-                tool_choice={"type": "none" if last else "auto"},
-                output_config={"format": {"type": "json_schema", "schema": ANSWER_SCHEMA}},
                 messages=messages,
+                **self._options(tools, last),
             )
             input_tokens += response.usage.input_tokens
             output_tokens += response.usage.output_tokens
 
             if response.stop_reason == "end_turn":
                 text = "".join(b.text for b in response.content if b.type == "text")
-                result = json.loads(text)
+                result = parse_answer(text)
+                if result is None:
+                    messages += [
+                        {"role": "assistant", "content": text or "(empty)"},
+                        {"role": "user", "content": LOCAL_RETRY},
+                    ]
+                    continue
                 return Answer(
                     **result,
                     unsupported_citations=[c for c in result["citations"] if c not in seen],
@@ -155,6 +196,20 @@ class PolicyAgent:
             ]
 
         raise AgentError(f"no answer after {self._max_turns} turns")
+
+    def _options(self, tools: list[dict], last: bool) -> dict[str, Any]:
+        if self._local:  # Ollama ignores tool_choice, so the last turn leaves the tools out
+            return {
+                "system": SYSTEM_PROMPT + LOCAL_PROMPT,
+                "thinking": {"type": "disabled"},
+                **({} if last else {"tools": tools}),
+            }
+        return {
+            "system": SYSTEM_PROMPT,
+            "tools": tools,
+            "tool_choice": {"type": "none" if last else "auto"},
+            "output_config": {"format": {"type": "json_schema", "schema": ANSWER_SCHEMA}},
+        }
 
     async def _run_tool(self, request: Any) -> tuple[str, bool, set[str]]:
         result = await self._mcp.call_tool(request.name, request.input)

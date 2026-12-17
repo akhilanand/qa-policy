@@ -10,14 +10,17 @@ from anthropic import AsyncAnthropic
 from mcp import Client
 
 from . import evals, server
-from .agent import AgentError, PolicyAgent, stdio_server
+from .agent import AgentError, PolicyAgent, local_client, stdio_server
 from .corpus import load_corpus
 from .graph import PolicyGraph
 
 
-def _need_api_key() -> None:
+def _client(local: bool) -> AsyncAnthropic:
+    if local:
+        return local_client()
     if not os.environ.get("ANTHROPIC_API_KEY"):
-        sys.exit("Set ANTHROPIC_API_KEY first. `policy-qa eval --mode tools` runs without one.")
+        sys.exit("Set ANTHROPIC_API_KEY first, or add --local to use a free model through Ollama.")
+    return AsyncAnthropic()
 
 
 def load() -> None:
@@ -26,11 +29,10 @@ def load() -> None:
     print("Loaded " + ", ".join(f"{n} {label}" for label, n in counts.items()))
 
 
-async def ask(question: str, model: str | None) -> None:
-    _need_api_key()
-    async with Client(stdio_server()) as mcp, AsyncAnthropic() as llm:
+async def ask(question: str, model: str | None, local: bool) -> None:
+    async with _client(local) as llm, Client(stdio_server()) as mcp:
         try:
-            result = await PolicyAgent(mcp, llm, model).ask(question)
+            result = await PolicyAgent(mcp, llm, model, local=local).ask(question)
         except AgentError as exc:
             result, error = None, exc
     if result is None:
@@ -44,16 +46,17 @@ async def ask(question: str, model: str | None) -> None:
         print("Warning: no tool returned " + ", ".join(result.unsupported_citations))
 
 
-async def run_eval(mode: str, model: str | None, out: Path | None, min_pass: int | None) -> int:
-    if mode == "agent":
-        _need_api_key()
+async def run_eval(
+    mode: str, model: str | None, local: bool, out: Path | None, min_pass: int | None
+) -> int:
     questions = evals.load_questions()
-    async with Client(stdio_server()) as mcp:
-        if mode == "tools":
+    if mode == "tools":
+        async with Client(stdio_server()) as mcp:
             results = await evals.run_tools(mcp, questions)
-        else:
-            async with AsyncAnthropic() as llm:
-                results = await evals.run_agent(PolicyAgent(mcp, llm, model), questions)
+    else:
+        async with _client(local) as llm, Client(stdio_server()) as mcp:
+            agent = PolicyAgent(mcp, llm, model, local=local)
+            results = await evals.run_agent(agent, questions, concurrency=1 if local else 4)
     print(evals.report(results))
     if out:
         evals.save(results, out)
@@ -70,10 +73,12 @@ def main() -> None:
     ask_parser = commands.add_parser("ask", help="ask one question")
     ask_parser.add_argument("question")
     ask_parser.add_argument("--model")
+    ask_parser.add_argument("--local", action="store_true", help="use a free model in Ollama")
 
     eval_parser = commands.add_parser("eval", help="run the 20-question eval set")
     eval_parser.add_argument("--mode", choices=["agent", "tools"], default="agent")
     eval_parser.add_argument("--model")
+    eval_parser.add_argument("--local", action="store_true", help="use a free model in Ollama")
     eval_parser.add_argument("--out", type=Path, help="also write results as JSON")
     eval_parser.add_argument(
         "--min-pass", type=int, help="exit 0 at this many passes (default: every scored question)"
@@ -85,9 +90,9 @@ def main() -> None:
     elif args.command == "serve":
         server.main()
     elif args.command == "ask":
-        asyncio.run(ask(args.question, args.model))
+        asyncio.run(ask(args.question, args.model, args.local))
     else:
-        sys.exit(asyncio.run(run_eval(args.mode, args.model, args.out, args.min_pass)))
+        sys.exit(asyncio.run(run_eval(args.mode, args.model, args.local, args.out, args.min_pass)))
 
 
 if __name__ == "__main__":
