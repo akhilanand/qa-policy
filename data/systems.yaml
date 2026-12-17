@@ -1,0 +1,56 @@
+# Systems at Larkfield, a made-up company. `depends_on` lists the systems each one needs to run.
+- id: keystone
+  name: Keystone Identity
+  description: Single sign-on, multi-factor authentication and access requests.
+  owner: Security
+  data_class: Restricted
+  depends_on: []
+
+- id: payroll
+  name: Payroll
+  description: Vendor-hosted salary, tax and bank detail processing.
+  owner: People Ops
+  data_class: Restricted
+  depends_on: [keystone]
+
+- id: ledger
+  name: Ledger
+  description: General ledger and financial reporting.
+  owner: Finance
+  data_class: Confidential
+  depends_on: [keystone, relay]
+
+- id: beacon
+  name: Beacon CRM
+  description: Vendor-hosted customer records and contracts.
+  owner: Sales Ops
+  data_class: Confidential
+  depends_on: [keystone, relay]
+
+- id: harbor
+  name: Harbor Data Warehouse
+  description: Analytics warehouse that combines finance, customer and people data.
+  owner: Data Platform
+  data_class: Restricted
+  depends_on: [keystone, relay]
+
+- id: relay
+  name: Relay Integration Bus
+  description: Moves events and files between internal systems.
+  owner: Platform
+  data_class: Confidential
+  depends_on: [keystone]
+
+- id: compass
+  name: Compass Support Assistant
+  description: AI assistant that drafts and sends customer support replies.
+  owner: Support
+  data_class: Confidential
+  depends_on: [beacon, atlas]
+
+- id: atlas
+  name: Atlas Wiki
+  description: Internal documentation and how-to guides.
+  owner: IT
+  data_class: Internal
+  depends_on: [keystone]

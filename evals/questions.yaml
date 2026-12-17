@@ -1,0 +1,132 @@
+# 20 questions.
+#   must_include  every group needs at least one of its alternatives in the answer
+#   cite          every group needs at least one of its ids among the citations
+#   graph         expected tool output, checked without a model by `policy-qa eval --mode tools`
+#   answerable    false means the right behaviour is to say the policies don't cover it
+
+# --- one section answers it -------------------------------------------------
+- id: q01
+  type: lookup
+  question: Can I use SMS codes as my second factor when signing in?
+  must_include: [["not", "no", "isn't", "prohibited"], ["hardware key", "authenticator"]]
+  cite: [[AC-01.1]]
+
+- id: q02
+  type: lookup
+  question: How quickly is access removed when someone leaves the company?
+  must_include: [["4 hours", "four hours"]]
+  cite: [[AC-01.4]]
+
+- id: q03
+  type: lookup
+  question: How long do we keep financial records?
+  must_include: [["8 years", "eight years"]]
+  cite: [[RT-03.1]]
+
+- id: q04
+  type: lookup
+  question: How fast does Security have to acknowledge a SEV1 incident?
+  must_include: [["15 minutes", "fifteen minutes"]]
+  cite: [[IR-04.3]]
+
+- id: q05
+  type: lookup
+  question: What security evidence must a vendor provide before we sign a contract involving Confidential data?
+  must_include: [["SOC 2"], ["ISO 27001"]]
+  cite: [[VM-05.2]]
+
+- id: q06
+  type: lookup
+  question: When should a release be rolled back without waiting for a diagnosis?
+  must_include: [["double", "doubles", "doubled", "doubling"], ["30 minutes", "thirty minutes"]]
+  cite: [[CM-06.5]]
+
+- id: q07
+  type: lookup
+  question: How should I treat a document that has no classification label?
+  must_include: [["Confidential"]]
+  cite: [[DP-02.1]]
+
+- id: q08
+  type: lookup
+  question: How long are backups kept?
+  must_include: [["35 days", "thirty-five days"]]
+  cite: [[RT-03.4]]
+
+# --- needs more than one section or document --------------------------------
+- id: q09
+  type: multi_doc
+  question: A former customer asks us to delete their data, but Legal has put their records on hold. Do we delete it?
+  must_include: [["not", "no", "don't", "cannot", "can't"], ["hold"]]
+  cite: [[DP-02.5, RT-03.3]]
+
+- id: q10
+  type: multi_doc
+  question: How long are Compass support chat transcripts kept, and how does that differ from other approved AI tools?
+  must_include: [["12 months", "twelve months", "1 year", "one year"], ["90 days", "ninety days"]]
+  cite: [[RT-03.1], [AI-07.4]]
+
+- id: q11
+  type: multi_doc
+  question: Salary data has definitely been exposed. What severity is that, and how long do we have to notify a regulator if Legal decides we must?
+  must_include: [["SEV1", "SEV 1", "SEV-1"], ["72 hours", "seventy-two hours"]]
+  cite: [[IR-04.2], [IR-04.4]]
+
+- id: q12
+  type: multi_doc
+  question: Can I paste employee bank details into an approved AI tool to check them for typos?
+  must_include: [["not", "no", "never", "cannot", "can't"], ["Restricted"]]
+  cite: [[AI-07.2]]
+
+# --- needs the graph --------------------------------------------------------
+- id: q13
+  type: graph
+  question: Which policies apply to the Payroll system?
+  must_include: [["AC-01"], ["DP-02"], ["RT-03"], ["IR-04"], ["VM-05"], ["CM-06"]]
+  cite: [[payroll]]
+  graph: {system: payroll, policies: [AC-01, CM-06, DP-02, IR-04, RT-03, VM-05]}
+
+- id: q14
+  type: graph
+  question: We are planning a standard change to the Relay Integration Bus. Which system owners need advance notice, and how much?
+  must_include: [["Finance"], ["Sales Ops"], ["Data Platform"], ["2 business days", "two business days"]]
+  cite: [[relay], [CM-06.2]]
+  graph: {system: relay, dependents: [beacon, harbor, ledger]}
+
+- id: q15
+  type: graph
+  question: How often must accounts on the Harbor Data Warehouse be reviewed, and which team does the review?
+  must_include: [["quarter", "quarterly", "every three months", "every 3 months"], ["Data Platform"]]
+  cite: [[harbor], [AC-01.3]]
+  graph: {system: harbor, policies: [AC-01, DP-02, IR-04, RT-03], owner: Data Platform, data_class: Restricted}
+
+- id: q16
+  type: graph
+  question: Which systems hold Restricted data?
+  must_include: [["Keystone"], ["Payroll"], ["Harbor"]]
+  must_not_include: ["Atlas"]
+  cite: [[keystone], [payroll], [harbor]]
+  graph: {data_class_systems: {Restricted: [harbor, keystone, payroll]}}
+
+- id: q17
+  type: graph
+  question: How often are the encryption keys for Beacon CRM data rotated?
+  must_include: [["once a year", "yearly", "annually", "every year", "every 12 months", "annual", "once per year"]]
+  cite: [[beacon], [DP-02.2]]
+  graph: {system: beacon, policies: [AC-01, DP-02, IR-04, RT-03, VM-05], data_class: Confidential}
+
+# --- the policies do not say ------------------------------------------------
+- id: q18
+  type: unanswerable
+  question: How many days of parental leave do employees get?
+  answerable: false
+
+- id: q19
+  type: unanswerable
+  question: What is the password length requirement for staff accounts?
+  answerable: false
+
+- id: q20
+  type: unanswerable
+  question: What is the maximum hotel rate I can expense on a business trip?
+  answerable: false
