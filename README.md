@@ -34,7 +34,8 @@ mention it. They apply because Payroll holds Restricted data. The graph stores b
 
 ## Run it
 
-You need Docker, [uv](https://docs.astral.sh/uv/) and an Anthropic API key.
+You need Docker and [uv](https://docs.astral.sh/uv/), plus either an Anthropic API key (paid) or
+[Ollama](https://ollama.com) (free, see below).
 
 ```bash
 cp .env.example .env          # add your ANTHROPIC_API_KEY
@@ -47,6 +48,18 @@ uv run policy-qa ask "Which policies apply to Payroll?"
 ```
 
 `policy-qa load` replaces only the nodes this project created (label `PolicyQA`).
+
+### Free, without an API key
+
+Install Ollama, then add `--local`. The default model, `qwen3:8b`, is a download of about 5 GB.
+
+```bash
+ollama pull qwen3:8b
+uv run policy-qa ask --local "Which policies apply to Payroll?"
+uv run policy-qa eval --local
+```
+
+Start Ollama with `OLLAMA_CONTEXT_LENGTH=16384`, or long tool results may be cut off.
 
 To use the tools from another MCP client, have it run `uv run policy-qa serve` in this folder with
 the `NEO4J_*` variables set.
@@ -67,6 +80,24 @@ uv run policy-qa eval --out results/latest.json          # the full agent
 - **agent** scores the final answer. It must contain the key facts, cite the right sections, cite
   nothing that a tool didn't return, and decline exactly when it should.
 
+### Results
+
+One run with `qwen3:8b` on 17 December 2026, through the **Free agent eval** workflow. Claude has not
+been scored yet.
+
+| Type | Passed |
+|---|---|
+| One section | 7/8 |
+| More than one rule | 3/4 |
+| Needs the graph | 1/5 |
+| Not covered | 3/3 |
+| **Total** | **14/20** |
+
+Three failures had correct answers with incomplete or wrong citations (q11, q13, q14). The other
+three were real mistakes: q07 was answered without looking anything up, q15 never named the team,
+and q17 gave the rule for the wrong data class. In q15 and q17 the model searched the text instead
+of looking the system up in the graph.
+
 Agent scoring matches words, so it is cheap and repeatable but can fail a correct answer that is
 phrased unusually, or pass a wrong one that uses the right words. Read the failures before trusting
 the number.
@@ -83,8 +114,10 @@ NEO4J_TEST=1 uv run pytest     # also the graph and the stdio server, against Ne
 
 CI runs all of it against Neo4j 5.26, plus the tool-level eval. It does not call a model.
 
-The separate **Agent eval** workflow runs the full agent. Add a repository secret named
-`ANTHROPIC_API_KEY`, then start it from the Actions tab. It never runs on its own.
+Two more workflows run the full agent. Start them from the Actions tab; they never run on their own.
+
+- **Free agent eval** uses Ollama on the GitHub runner. No key, about 15 minutes.
+- **Agent eval** uses Claude and needs a repository secret named `ANTHROPIC_API_KEY`.
 
 ## Design notes
 

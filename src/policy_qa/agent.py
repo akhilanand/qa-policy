@@ -13,7 +13,7 @@ from anthropic import AsyncAnthropic
 from mcp import Client, StdioServerParameters
 
 DEFAULT_MODEL = "claude-sonnet-5-5"
-DEFAULT_LOCAL_MODEL = "qwen3:4b"
+DEFAULT_LOCAL_MODEL = "qwen3:8b"
 MAX_TOKENS = 8000
 
 SYSTEM_PROMPT = """\
@@ -105,10 +105,10 @@ def parse_answer(text: str) -> dict[str, Any] | None:
 
 
 def citable_ids(value: Any) -> Iterator[str]:
-    """Every section_id and system_id found anywhere in a tool result."""
+    """Every section, system and policy id found anywhere in a tool result."""
     if isinstance(value, dict):
         for key, item in value.items():
-            if key in ("section_id", "system_id") and isinstance(item, str):
+            if key in ("section_id", "system_id", "policy_id") and isinstance(item, str):
                 yield item
             else:
                 yield from citable_ids(item)
