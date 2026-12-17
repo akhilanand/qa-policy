@@ -45,12 +45,13 @@ async def ask(question: str, model: str | None) -> None:
 
 
 async def run_eval(mode: str, model: str | None, out: Path | None, min_pass: int | None) -> int:
+    if mode == "agent":
+        _need_api_key()
     questions = evals.load_questions()
     async with Client(stdio_server()) as mcp:
         if mode == "tools":
             results = await evals.run_tools(mcp, questions)
         else:
-            _need_api_key()
             async with AsyncAnthropic() as llm:
                 results = await evals.run_agent(PolicyAgent(mcp, llm, model), questions)
     print(evals.report(results))
