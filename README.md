@@ -83,6 +83,9 @@ NEO4J_TEST=1 uv run pytest     # also the graph and the stdio server, against Ne
 
 CI runs all of it against Neo4j 5.26, plus the tool-level eval. It does not call a model.
 
+The separate **Agent eval** workflow runs the full agent. Add a repository secret named
+`ANTHROPIC_API_KEY`, then start it from the Actions tab. It never runs on its own.
+
 ## Design notes
 
 - **Citations are checked in code.** The agent records every id the tools return. A cited id that
